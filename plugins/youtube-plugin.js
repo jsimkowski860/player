@@ -243,7 +243,7 @@ export default {
       }
     };
     const page = req => Math.min(50, Math.max(1, Number.parseInt(req.query.page, 10) || 1));
-    const videos = (list, progress) => compact((Array.isArray(list) ? list : []).filter(v => !v.type || v.type === 'video').map(v => videoItem(v, progress)));
+    const videos = (list, progress) => compact((Array.isArray(list) ? list : []).filter(v => !v.type || v.type === 'video' || v.type === 'shortVideo').map(v => videoItem(v, progress)));
     const settle = async promise => { try { return await promise; } catch { return null; } };
 
     app.get('/api/youtube/status', route(async () => ({ account: !!process.env.INVIDIOUS_SID })));
