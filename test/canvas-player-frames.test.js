@@ -218,6 +218,42 @@ test('restartAudio does nothing for live streams, silent files and overlapping c
   }
 });
 
+test('recoverAudio starts a stopped output again, and builds a new one when that fails or the speakers changed', async () => {
+  const make = (state, resumes) => {
+    const p = player([]);
+    const calls = [];
+    Object.assign(p, { wantsPlayback: true, destroyed: false, restartingAudio: false, audioContext: { state } });
+    p.resumeAudioContext = async () => { calls.push('resume'); return resumes; };
+    p.restartAudio = async () => { calls.push('rebuild'); return true; };
+    return { p, calls };
+  };
+  let t = make('suspended', true);
+  assert.equal(await t.p.recoverAudio(), 'resumed');
+  assert.deepEqual(t.calls, ['resume']);
+  t = make('suspended', false);
+  assert.equal(await t.p.recoverAudio(), 'rebuilt', 'an output that will not start again is replaced');
+  assert.deepEqual(t.calls, ['resume', 'rebuild']);
+  t = make('running', true);
+  assert.equal(await t.p.recoverAudio(), 'running', 'a running output is left alone');
+  assert.deepEqual(t.calls, []);
+  t = make('running', true);
+  assert.equal(await t.p.recoverAudio({ rebuild: true }), 'rebuilt', 'new speakers get a new output');
+  t = make('suspended', true);
+  t.p.wantsPlayback = false;
+  assert.equal(await t.p.recoverAudio(), 'running', 'paused: nothing to bring back');
+  assert.deepEqual(t.calls, []);
+});
+
+test('an output stopped from outside while playing is reported, once the player is not rebuilding it', () => {
+  const page = readFileSync(new URL('../public/engine/player.js', import.meta.url), 'utf8');
+  assert.match(page, /context\.state === 'suspended' \|\| context\.state === 'interrupted'\)\) \{\n\s+this\.onAudioInterrupted\(context\.state\);/);
+  const canvas = readFileSync(new URL('../public/canvas2.html', import.meta.url), 'utf8');
+  assert.match(canvas, /onAudioInterrupted: \(\) => autoRecoverSound\('interrupted'\)/);
+  assert.match(canvas, /if \(document\.visibilityState === 'visible'\) autoRecoverSound\('visible'\);/);
+  assert.match(canvas, /setTimeout\(\(\) => autoRecoverSound\('device'\), 1000\)/);
+  assert.match(canvas, /if \(nowMs - memo\.lastAt < 4000 \|\| memo\.failures\.length >= 3\) return;/, 'never more than one every few seconds, and it gives up after three that failed');
+});
+
 test('volume above 1 routes through the limiter, and back to 1 bypasses it', () => {
   const links = [];
   const node = name => ({ name, disconnect() { for (let i = links.length - 1; i >= 0; i--) if (links[i][0] === name) links.splice(i, 1); }, connect(to) { links.push([name, to.name ?? to]); } });

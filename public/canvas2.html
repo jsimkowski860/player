@@ -1338,6 +1338,8 @@
         video,
         canvas,
         quality: currentQuality,
+        // The car (or another app) stopped the sound output while playing: bring it back (see autoRecoverSound).
+        onAudioInterrupted: () => autoRecoverSound('interrupted'),
         // The media server is slow to answer while the stream starts, typically a
         // drive spinning up; the player keeps asking (see media-retry.js).
         onMediaWait: () => {
@@ -2777,6 +2779,47 @@
         } finally {
           restartSoundBtn.disabled = false;
         }
+      });
+      // The sound brought back without the viewer having to find Restart sound (the car's FAQ fix was to open the
+      // Camera app and come back). Three moments:
+      // - the output was stopped from outside while playing: start it again, or build a new one if it will not;
+      // - the page is shown again after being hidden (another of the car's apps in front): start it again if it
+      //   was stopped while away;
+      // - the device's speakers changed (the car moving the browser's sound somewhere else): build a new output,
+      //   since the old one can go on running with nothing reaching the speakers.
+      // At most one every few seconds, and after a few that did not help it stops and leaves it to the button.
+      async function autoRecoverSound(reason) {
+        const memo = (autoRecoverSound.memo ??= { busy: false, lastAt: -Infinity, failures: [] });
+        if (!player || typeof player.recoverAudio !== 'function' || streamLimitHandled || memo.busy) return;
+        if (!player.wantsPlayback) return;
+        const nowMs = performance.now();
+        memo.failures = memo.failures.filter(at => nowMs - at < 60000);
+        if (nowMs - memo.lastAt < 4000 || memo.failures.length >= 3) return;
+        memo.busy = true;
+        memo.lastAt = nowMs;
+        try {
+          const rebuild = reason === 'device';
+          let result = await player.recoverAudio({ rebuild });
+          // A live stream has nothing to seek back to: reconnect it, as Restart sound does.
+          if (result === 'failed' && isLive) { await playLiveAny(); result = 'rebuilt'; }
+          if (result === 'rebuilt') mediaControls?.restartSilentClip?.();
+          if (result !== 'running') log(`sound recovered (${reason}): ${result}`);
+          if (result === 'failed') memo.failures.push(nowMs);
+          if (memo.failures.length >= 3) showBanner('No sound? Try Restart sound in playback settings.', { persist: true });
+        } catch (err) {
+          memo.failures.push(nowMs);
+          log(`sound recovery failed (${reason}): ${err.message}`);
+        } finally {
+          memo.busy = false;
+        }
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') autoRecoverSound('visible');
+      });
+      navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+        // The car can announce several changes at once: act on the last.
+        clearTimeout(autoRecoverSound.deviceTimer);
+        autoRecoverSound.deviceTimer = setTimeout(() => autoRecoverSound('device'), 1000);
       });
       document.getElementById('back30').addEventListener('click', () => {
         player.seek(player.clock.currentTime - 30);

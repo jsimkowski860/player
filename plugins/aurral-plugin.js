@@ -78,7 +78,10 @@ export function attachAurral(sources, music, streams, scrobble, sendCover = null
     source.playback.start = (req, res, options) => (isAurralId(options?.itemId)
       ? (() => {
         const quality = normalizeQuality(req.query.quality);
-        return streams.start(req, res, { ...options, songId: decodeId(options.itemId), sourceId: source.id, quality, lossless: wantsLossless(req, quality) });
+        return streams.start(req, res, {
+          ...options, songId: decodeId(options.itemId), sourceId: source.id, quality,
+          lossless: wantsLossless(req, quality), sourceRate: req.query.rate === 'source',
+        });
       })()
       : original.start.call(source.playback, req, res, options));
     source.playback.proxy = (req, res, options) => (String(req.params?.[0] || '').startsWith('au/')

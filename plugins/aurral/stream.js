@@ -10,6 +10,12 @@
 // to keep a hotspot's data in hand). Packing FLAC is quick (about half a second for a
 // five-minute track), so that playlist is ffmpeg's own, served once it is complete.
 // If anything goes wrong there, the track plays as AAC.
+//
+// Sample rate, as for Plex and Jellyfin music: a Tesla MCU2 is too slow to convert
+// rates as it plays, so unless the page asks for the track's own rate (rate=source,
+// which it does everywhere but an MCU2) everything is sent at 48 kHz. With the own
+// rate, AAC follows the track too (44.1 or 48 kHz), so a queue mixing FLAC and MP3
+// keeps one rate and the player keeps one audio output (gapless) between them.
 
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -22,6 +28,17 @@ const SEGMENT_PATH = /^au\/([a-f0-9]{32})\/(\d{1,5}\.ts|\d{1,5}\.m4s|init\.mp4)$
 const LOSSLESS_CODECS = /^(flac|alac|wavpack|ape|tta|truehd|mlp|pcm_\w+)$/;
 const CONTENT_TYPES = { ts: 'video/mp2t', m4s: 'audio/mp4', mp4: 'audio/mp4' };
 const LOSSLESS_TIMEOUT_MS = 30000;
+const AAC_RATES = new Set([44100, 48000]);
+// soxr: the better resampler, for the music that has to be converted.
+const RESAMPLE = ['-af', 'aresample=resampler=soxr'];
+
+// The rate a track is sent at: its own where the page can take it (at most 48 kHz, to keep a hotspot's data in
+// hand), otherwise 48 kHz. AAC only at 44.1 or 48 kHz.
+export function outputRate({ sampleRate, sourceRate, lossless }) {
+  if (!sourceRate || !(sampleRate > 0)) return 48000;
+  if (lossless) return Math.min(sampleRate, 48000);
+  return AAC_RATES.has(sampleRate) ? sampleRate : 48000;
+}
 const MAX_STREAMS = 12;
 const STREAM_MAX_AGE_MS = 3 * 3600 * 1000;
 const MAX_CONVERSIONS = 3;
@@ -47,7 +64,7 @@ export function createAurralStreams({ client }) {
   // The track's exact length and format, from its header (a fraction of a second, even over HTTP).
   function probe(sourceUrl) {
     return new Promise((resolve, reject) => {
-      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels:format=duration', '-of', 'json', sourceUrl], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,bits_per_raw_sample,sample_fmt:format=duration', '-of', 'json', sourceUrl], { stdio: ['ignore', 'pipe', 'ignore'] });
       let out = '';
       child.stdout.on('data', chunk => { out += chunk; });
       child.on('error', reject);
@@ -56,20 +73,27 @@ export function createAurralStreams({ client }) {
         try { info = JSON.parse(out); } catch { /* below */ }
         const seconds = Number.parseFloat(info?.format?.duration);
         const audio = info?.streams?.[0] || {};
-        if (code === 0 && seconds > 0) resolve({ seconds, codec: String(audio.codec_name || ''), sampleRate: Number(audio.sample_rate) || 0, channels: Number(audio.channels) || 2 });
+        if (code === 0 && seconds > 0) resolve({
+          seconds, codec: String(audio.codec_name || ''), sampleRate: Number(audio.sample_rate) || 0, channels: Number(audio.channels) || 2,
+          bits: Number(audio.bits_per_raw_sample) || (/16/.test(String(audio.sample_fmt || '')) ? 16 : 24),
+        });
         else reject(new Error(`ffprobe ${code}`));
       });
     });
   }
 
   // The whole track as FLAC in fMP4 HLS, finished before the playlist is served.
-  function packLossless(sourceUrl, dir, { sampleRate, channels }) {
+  function packLossless(sourceUrl, dir, { sampleRate, channels, bits, rate }) {
+    // Converted to another rate, the samples keep the track's depth (16-bit stays 16-bit, deeper is 24-bit).
+    const resample = rate !== sampleRate
+      ? [...RESAMPLE, '-ar', String(rate), '-sample_fmt', bits <= 16 ? 's16' : 's32', ...(bits > 16 ? ['-bits_per_raw_sample', '24'] : [])]
+      : [];
     return new Promise(resolve => {
       const child = spawn('ffmpeg', [
         '-hide_banner', '-loglevel', 'error', '-nostdin',
         '-i', sourceUrl,
         '-map', '0:a:0', '-vn', '-c:a', 'flac', '-strict', '-2',
-        ...(sampleRate > 48000 ? ['-ar', '48000'] : []),
+        ...resample,
         ...(channels > 2 ? ['-ac', '2'] : []),
         '-f', 'hls', '-hls_time', String(SEGMENT_SECONDS), '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
         '-hls_fmp4_init_filename', 'init.mp4', '-hls_list_size', '0',
@@ -88,7 +112,7 @@ export function createAurralStreams({ client }) {
     });
   }
 
-  async function startLossless(sourceUrl, info) {
+  async function startLossless(sourceUrl, info) { // info.rate: the rate to send
     const dir = await mkdtemp(path.join(os.tmpdir(), 'au-'));
     const result = await packLossless(sourceUrl, dir, info);
     let playlist = '';
@@ -112,13 +136,13 @@ export function createAurralStreams({ client }) {
   }
 
   // Runs in the background; each segment appears (renamed from .tmp) only once it is complete.
-  function convert(sourceUrl, dir, kbps, padTo) {
+  function convert(sourceUrl, dir, kbps, padTo, rate, sampleRate) {
     return new Promise(resolve => {
       const child = spawn('ffmpeg', [
         '-hide_banner', '-loglevel', 'error', '-nostdin',
         '-i', sourceUrl,
-        '-map', '0:a:0', '-vn', '-af', `apad=whole_dur=${padTo.toFixed(3)}`,
-        '-c:a', 'aac', '-b:a', `${kbps}k`, '-ar', '48000', '-ac', '2',
+        '-map', '0:a:0', '-vn', '-af', `${rate !== sampleRate ? 'aresample=resampler=soxr,' : ''}apad=whole_dur=${padTo.toFixed(3)}`,
+        '-c:a', 'aac', '-b:a', `${kbps}k`, '-ar', String(rate), '-ac', '2',
         '-f', 'hls', '-hls_time', String(SEGMENT_SECONDS), '-hls_playlist_type', 'vod', '-hls_segment_type', 'mpegts',
         '-hls_flags', 'temp_file', '-hls_list_size', '0',
         '-hls_segment_filename', path.join(dir, '%d.ts'), path.join(dir, 'index.m3u8'),
@@ -133,15 +157,15 @@ export function createAurralStreams({ client }) {
 
   // The playlist ffmpeg will make, written before it has: 6-second segments cut on AAC frame
   // edges (1024 samples at 48 kHz), the last one whatever is left.
-  function plannedSegments(seconds) {
-    const frame = 1024 / 48000;
+  function plannedSegments(seconds, rate) {
+    const frame = 1024 / rate;
     const count = Math.max(1, Math.ceil(seconds / SEGMENT_SECONDS));
     const edge = k => Math.min(seconds, Math.ceil((k * SEGMENT_SECONDS) / frame - 1e-9) * frame);
     return Array.from({ length: count }, (_, k) => Math.max(0.05, (k === count - 1 ? seconds : edge(k + 1)) - edge(k)));
   }
 
   return {
-    async start(req, res, { songId, itemId, state, sourceId, quality, lossless = false }) {
+    async start(req, res, { songId, itemId, state, sourceId, quality, lossless = false, sourceRate = false }) {
       if (converting >= MAX_CONVERSIONS) {
         throw Object.assign(new Error('busy'), { userMessage: 'The music server is busy. Try again in a moment.', status: 503 });
       }
@@ -155,14 +179,15 @@ export function createAurralStreams({ client }) {
       if (lossless && LOSSLESS_CODECS.test(info.codec)) {
         converting++;
         let made;
-        try { made = await startLossless(sourceUrl, info); } finally { converting--; }
+        try { made = await startLossless(sourceUrl, { ...info, rate: outputRate({ ...info, sourceRate, lossless: true }) }); } finally { converting--; }
         if (made) {
           state.active = { source: sourceId, aurral: true, sessionId: made.sessionId, itemId };
           res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
           return res.send(made.playlist);
         }
       }
-      const durations = plannedSegments(info.seconds);
+      const rate = outputRate({ ...info, sourceRate, lossless: false });
+      const durations = plannedSegments(info.seconds, rate);
       // Padding (only ever a fraction of a second of silence) guarantees the last planned segment exists.
       const padTo = (durations.length - 1) * SEGMENT_SECONDS + 0.25;
       const sessionId = crypto.randomBytes(16).toString('hex');
@@ -170,7 +195,7 @@ export function createAurralStreams({ client }) {
       const stream = { dir, at: Date.now(), count: durations.length, done: false, failed: false };
       streams.set(sessionId, stream);
       converting++;
-      convert(sourceUrl, dir, MUSIC_KBPS[quality] || MUSIC_KBPS.high, Math.max(padTo, 0.25)).then(result => {
+      convert(sourceUrl, dir, MUSIC_KBPS[quality] || MUSIC_KBPS.high, Math.max(padTo, 0.25), rate, info.sampleRate).then(result => {
         converting--;
         stream.done = true;
         if (!result.ok) {

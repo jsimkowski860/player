@@ -212,7 +212,9 @@ app.get('/api/auth/setup', (_req, res) => {
 
 // Reuse an incompressible sample so proxies can't make the download look faster
 // by compressing it. This route does not open a playback session or count as playback.
-const speedSample = crypto.randomBytes(1024 * 1024);
+// Half a megabyte: enough to tell the tiers apart (the client times it from the first answer), without spending a
+// whole megabyte of a phone's hotspot on every start.
+const speedSample = crypto.randomBytes(512 * 1024);
 // A plugin's getStartQualityCap(req) may ask for this client to start at the
 // lowest quality ('low'); the client then skips the speed sample.
 const startCapPlugin = firstPluginWith(plugins, 'getStartQualityCap');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAurralMusic, encodeId, decodeId, isAurralId, LIBRARY_ID } from '../plugins/aurral/music.js';
 import { attachAurral, wantsLossless } from '../plugins/aurral-plugin.js';
+import { outputRate } from '../plugins/aurral/stream.js';
 
 const ARTIST = { id: 'artist:mbid:1', name: 'The Band', coverArt: 'artist:mbid:1', albumCount: 1 };
 const ALBUM = { id: 'album:rg:1', name: 'First Record', artist: 'The Band', artistId: 'artist:mbid:1', coverArt: 'album:rg:1', songCount: 2, year: 1999, genre: 'Rock', genres: [{ name: 'Rock' }, { name: 'Indie' }] };
@@ -127,4 +128,18 @@ test('lossless only at High and Ultra, and only for a browser that decodes FLAC'
   assert.ok(!wantsLossless({ headers: { cookie: 'au_lossless=0' } }, 'ultra'));
   assert.ok(!wantsLossless({ headers: {} }, 'ultra'));
   assert.ok(!wantsLossless({ headers: { cookie: 'xau_lossless=1' } }, 'ultra'));
+});
+
+test('music is sent at 48 kHz unless the page takes the track\'s own rate (everything but a Tesla MCU2)', () => {
+  // MCU2: always 48 kHz.
+  assert.equal(outputRate({ sampleRate: 44100, sourceRate: false, lossless: true }), 48000);
+  assert.equal(outputRate({ sampleRate: 44100, sourceRate: false, lossless: false }), 48000);
+  // Elsewhere: the track's own, so FLAC and MP3 of a queue share one rate.
+  assert.equal(outputRate({ sampleRate: 44100, sourceRate: true, lossless: true }), 44100);
+  assert.equal(outputRate({ sampleRate: 44100, sourceRate: true, lossless: false }), 44100);
+  // Never above 48 kHz; AAC only at 44.1 or 48.
+  assert.equal(outputRate({ sampleRate: 96000, sourceRate: true, lossless: true }), 48000);
+  assert.equal(outputRate({ sampleRate: 32000, sourceRate: true, lossless: false }), 48000);
+  assert.equal(outputRate({ sampleRate: 32000, sourceRate: true, lossless: true }), 32000);
+  assert.equal(outputRate({ sampleRate: 0, sourceRate: true, lossless: false }), 48000);
 });

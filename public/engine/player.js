@@ -50,7 +50,7 @@ async function closeIterator(iterator) {
 }
 
 export class Player {
-  constructor({ canvas, quality = 'high', onStateChange = () => {}, onStats = () => {}, onTrackChange = () => {}, onMediaWait = () => {} }) {
+  constructor({ canvas, quality = 'high', onStateChange = () => {}, onStats = () => {}, onTrackChange = () => {}, onMediaWait = () => {}, onAudioInterrupted = () => {} }) {
     if (!globalThis.crossOriginIsolated || typeof SharedArrayBuffer !== 'function') {
       throw new Error('Player requires COOP/COEP (crossOriginIsolated) and SharedArrayBuffer');
     }
@@ -62,6 +62,9 @@ export class Player {
     this.onStateChange = onStateChange;
     this.onStats = onStats;
     this.onTrackChange = onTrackChange;
+    // The sound output was stopped by something other than the player (the car taking the speakers for a
+    // navigation prompt or a call, another app): the page decides how to bring it back (see recoverAudio).
+    this.onAudioInterrupted = onAudioInterrupted;
     // Gapless music: the next track, opened ahead (prepared), then with its audio queued behind this one's (chained).
     this.prepared = null;
     this.preparing = null;
@@ -504,6 +507,19 @@ export class Player {
     }
   }
 
+  // Bring the sound back after it was taken away: start the output again if it was stopped, and if that does not
+  // work (or `rebuild`, when the device's speakers changed under it), build a new output at the same place, as the
+  // Restart sound button does. 'running' when nothing needed doing; 'resumed', 'rebuilt', or 'failed'.
+  async recoverAudio({ rebuild = false } = {}) {
+    if (!this.wantsPlayback || this.destroyed || !this.audioContext || this.restartingAudio) return 'running';
+    if (this.audioContext.state !== 'running') {
+      if (!rebuild && await this.resumeAudioContext()) return 'resumed';
+      rebuild = true;
+    }
+    if (!rebuild) return 'running';
+    return (await this.restartAudio()) ? 'rebuilt' : 'failed';
+  }
+
   // False when the context couldn't start in time, e.g. blocked by autoplay policy.
   async resumeAudioContext(timeoutMs = 1500) {
     if (!this.audioContext || this.audioContext.state === 'running' || this.audioContext.state === 'closed') return true;
@@ -523,7 +539,16 @@ export class Player {
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     this.audioContext = new AudioContextClass({ sampleRate });
-    this.audioContext.addEventListener('statechange', () => { this.audioStateChanges += 1; });
+    const context = this.audioContext;
+    context.addEventListener('statechange', () => {
+      this.audioStateChanges += 1;
+      // The player never suspends its own output, so a suspended (or Safari's "interrupted") output while
+      // playing was stopped from outside.
+      if (context === this.audioContext && this.wantsPlayback && !this.destroyed && !this.restartingAudio
+        && (context.state === 'suspended' || context.state === 'interrupted')) {
+        this.onAudioInterrupted(context.state);
+      }
+    });
     if (this.audioContext.sampleRate !== sampleRate) {
       throw new Error(`Sample-rate conversion not supported (${sampleRate} -> ${this.audioContext.sampleRate})`);
     }

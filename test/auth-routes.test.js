@@ -155,7 +155,7 @@ test('actual login routes bind state, fail closed, ignore forged profile data an
   const rates = probe.headers['x-playback-bitrates'].split(',').map(Number);
   assert.equal(rates.length, 3);
   assert.ok(rates[0] >= rates[1] && rates[1] >= rates[2] && rates[2] > 0);
-  assert.equal(probe.bytes, 1024 * 1024);
+  assert.equal(probe.bytes, 512 * 1024, "half a megabyte: enough to tell the tiers apart");
   assert.equal(calls.length, beforeProbe);
   assert.equal(probe.headers['x-playback-start-cap'], undefined);
   // A plugin's getStartQualityCap can start a client at low and skip the speed sample.
