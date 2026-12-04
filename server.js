@@ -607,6 +607,8 @@ library.get('/library/:id', libraryRoute((lib, req) => lib.libraryItems(req.para
   // Only the albums of one genre (a music library's genre ID, as its `genres` view lists them).
   genre: typeof req.query.genre === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(req.query.genre) ? req.query.genre : undefined,
 })));
+// Plex's Recommended rows for a library; other servers have none, and the page shows Recently Added instead.
+library.get('/library/:id/hubs', libraryRoute((lib, req) => (typeof lib.recommendedHubs === 'function' ? lib.recommendedHubs(req.params.id) : [])));
 library.get('/library/:id/recentlyadded', libraryRoute((lib, req) => lib.recentlyAdded(req.params.id)));
 library.get('/show/:id/episodes', libraryRoute((lib, req) => lib.showEpisodes(req.params.id)));
 library.get('/show/:id/seasons', libraryRoute((lib, req) => lib.showSeasons(req.params.id)));

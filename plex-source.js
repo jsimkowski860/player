@@ -719,6 +719,7 @@ export async function createPlexSource({ id = 'plex', config, plugins, store, pi
         libraries: () => lib.libraries(),
         libraryItems: (libraryId, options) => lib.libraryItems(libraryId, options),
         recentlyAdded: libraryId => lib.recentlyAdded(libraryId),
+        recommendedHubs: libraryId => lib.recommendedHubs(libraryId),
         showSeasons: showId => lib.showSeasons(showId),
         showEpisodes: showId => lib.showEpisodes(showId),
         seasonEpisodes: seasonId => lib.seasonEpisodes(seasonId),

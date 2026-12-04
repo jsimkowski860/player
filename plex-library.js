@@ -470,6 +470,17 @@ export function createPlexLibrary({ plexUrl, token, clientId, productName = 'Fre
     return results.map(({ lastViewedAt, ...rest }) => rest);
   }
 
+  // The rows Plex shows on a library's Recommended page, in its order: its own (Top Unwatched,
+  // Rediscover…) and the collections promoted there (Kometa/Agregarr rows such as a seasonal
+  // "Holiday Movies"), so the player follows whatever Plex is set to show. Continue Watching has
+  // its own row in the player, and an empty row is left out.
+  async function recommendedHubs(sectionId, { count = 20 } = {}) {
+    const data = await plexApi(`/hubs/sections/${encodeURIComponent(sectionId)}?count=${count}&includeMeta=1`);
+    return (data.MediaContainer.Hub || [])
+      .filter((h) => !/inprogress/i.test(h.hubIdentifier || '') && (h.Metadata || []).length)
+      .map((h) => ({ id: String(h.hubIdentifier || h.title), title: h.title || '', items: h.Metadata.map(mapHubItem) }));
+  }
+
   // Read Recently Added from the section’s hubs.
   async function recentlyAdded(sectionId, { count = 12 } = {}) {
     const items = await sectionHubItems(sectionId, /recentlyadded/i, { count });
@@ -567,7 +578,7 @@ export function createPlexLibrary({ plexUrl, token, clientId, productName = 'Fre
 
   return {
     subtitleTracks, subtitleText, selectSubtitle, lyricTracks, lyricText, playlists, playlistItems, similarArtists, popularTracks, similarTracks,
-    libraries, libraryItems, showEpisodes, showSeasons, seasonEpisodes, itemDetails, hubContinueWatching, recentlyAdded, search, thumbnailUpstreamUrl,
+    libraries, libraryItems, showEpisodes, showSeasons, seasonEpisodes, itemDetails, hubContinueWatching, recentlyAdded, recommendedHubs, search, thumbnailUpstreamUrl,
     accounts, historyForAccount, continueWatchingForAccount,
   };
 }

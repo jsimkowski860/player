@@ -233,7 +233,10 @@
     .continueCard .title, .recentCard .title { font-size: 13px; margin-top: 4px; line-height: 1.3; }
     .continueCard .meta, .recentCard .meta { font-size: 11px; color: #888; }
 
-    #recentSection { margin-bottom: 28px; }
+    #recentSection, .hubSection { margin-bottom: 28px; }
+    .hubSection h2 { font-size: 15px; margin: 0 0 10px; color: #ccc; font-weight: 600; }
+    .hubRow { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+    .hubRow::-webkit-scrollbar { display: none; }
     #recentSection h2 { font-size: 15px; margin: 0 0 10px; color: #ccc; font-weight: 600; }
     #recentRow {
       display: flex; gap: 14px; overflow-x: auto;
@@ -380,6 +383,8 @@
       <button class="carouselBtn next" data-for="recentRow" aria-label="Scroll right" hidden><span data-icon="chevron-right"></span></button>
     </div>
   </div>
+  <!-- Plex's Recommended rows for the library (see loadRecentlyAdded); Recently Added above is the fallback. -->
+  <div id="hubSections" style="display:none"></div>
   <div id="detailHeader" style="display:none">
     <div id="detailBackdrop"></div>
     <div id="detailBackdropFade"></div>
@@ -602,8 +607,10 @@
       continueSection.style.display = show && continueRow.children.length ? 'block' : 'none';
     }
 
+    const hubSectionsEl = document.getElementById('hubSections');
     function showRecentSection(show) {
       recentSection.style.display = show && recentRow.children.length ? 'block' : 'none';
+      hubSectionsEl.style.display = show && hubSectionsEl.children.length ? 'block' : 'none';
     }
 
     const detailHeaderEl = document.getElementById('detailHeader');
@@ -1079,19 +1086,62 @@
 
     async function loadRecentlyAdded(libId) {
       const loadId = ++recentLoadId;
+      hubSectionsEl.replaceChildren();
+      // Plex's own rows for this library (Recently Added among them, and promoted collections).
+      let hubs = [];
+      try { hubs = await fetchJson(`/api/library/library/${libId}/hubs`); } catch { hubs = []; }
+      if (loadId !== recentLoadId) return; // library switched again while this was in flight
+      if (Array.isArray(hubs) && hubs.length) {
+        recentItems = [];
+        recentRow.innerHTML = '';
+        renderHubRows(hubs);
+        return;
+      }
       try {
         recentItems = await fetchJson(`/api/library/library/${libId}/recentlyadded`);
       } catch (err) {
         recentItems = [];
       }
-      if (loadId !== recentLoadId) return; // library switched again while this was in flight
+      if (loadId !== recentLoadId) return;
       renderRecentRow();
+    }
+
+    function renderHubRows(hubs) {
+      for (const hub of hubs) {
+        const row = document.createElement('div');
+        row.className = 'hubRow';
+        for (const item of hub.items) row.appendChild(recentCard(item));
+        const prev = document.createElement('button');
+        prev.className = 'carouselBtn prev'; prev.setAttribute('aria-label', 'Scroll left'); prev.hidden = true;
+        prev.append(iconEl('chevron-left'));
+        const next = document.createElement('button');
+        next.className = 'carouselBtn next'; next.setAttribute('aria-label', 'Scroll right'); next.hidden = true;
+        next.append(iconEl('chevron-right'));
+        const carousel = document.createElement('div');
+        carousel.className = 'carousel';
+        carousel.append(prev, row, next);
+        const title = document.createElement('h2');
+        title.textContent = hub.title;
+        const section = document.createElement('section');
+        section.className = 'hubSection';
+        section.append(title, carousel);
+        hubSectionsEl.appendChild(section);
+        setupCarousel(row);
+      }
+      showRecentSection(true);
+      for (const row of hubSectionsEl.querySelectorAll('.hubRow')) row.updateCarouselButtons();
     }
 
     function renderRecentRow() {
       recentRow.innerHTML = '';
       recentRow.scrollLeft = 0;
-      for (const item of recentItems) {
+      for (const item of recentItems) recentRow.appendChild(recentCard(item));
+      showRecentSection(true);
+      recentRow.updateCarouselButtons();
+    }
+
+    function recentCard(item) {
+      {
         const card = document.createElement('div');
         card.className = 'recentCard ' + item.type;
 
@@ -1120,10 +1170,8 @@
         card.appendChild(meta);
 
         card.addEventListener('click', () => handleItemClick(item, { skippedSeasons: true }));
-        recentRow.appendChild(card);
+        return card;
       }
-      showRecentSection(true);
-      recentRow.updateCarouselButtons();
     }
 
     // Render only rows near the viewport; spacers preserve scroll position.
@@ -1327,6 +1375,17 @@
     letterBarEl.addEventListener('pointercancel', endScrub);
     letterBarEl.addEventListener('lostpointercapture', endScrub);
 
+    // The bar starts below whatever is at the top of the screen: the (sticky) page header, or the tabs and
+    // search box while they are still in view, so it never covers the Search button.
+    const letterBarTopEls = [document.querySelector('.pageHeader'), document.querySelector('.toolbar')].filter(Boolean);
+    function placeLetterBar() {
+      if (letterBarEl.hidden) return;
+      const below = Math.max(0, ...letterBarTopEls.map((el) => el.getBoundingClientRect().bottom));
+      letterBarEl.style.top = `${Math.round(below + 6)}px`;
+    }
+    window.addEventListener('scroll', placeLetterBar, { passive: true });
+    window.addEventListener('resize', placeLetterBar);
+
     // Shown on a long library list; which letters have a section, and where each begins.
     function updateLetterBar() {
       const lib = libraries.find((l) => l.id === currentLibraryId);
@@ -1334,6 +1393,7 @@
       letterBarEl.hidden = !show;
       document.body.classList.toggle('hasLetterBar', show);
       if (!show) return;
+      placeLetterBar();
       letterPositions = letterIndex(gridState.items, currentView);
       // While the rest of a long list is still arriving, every letter can be tapped.
       for (const [letter, button] of letterButtons) button.disabled = listIsComplete() && !letterPositions.has(letter);
@@ -1530,6 +1590,7 @@
       renderContinueRow();
       recentRow.innerHTML = '';
       recentRow.scrollLeft = 0;
+      hubSectionsEl.replaceChildren();
       showRecentSection(false);
       hideDetailHeader();
       if (lib.type !== 'playlists') loadRecentlyAdded(lib.id);
