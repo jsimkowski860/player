@@ -57,6 +57,22 @@ function avatar(thumbnails, size = 176) {
   } catch { return null; }
 }
 
+// "3 days ago", worked out here from the upload time: YouTube's own wording comes
+// in whatever language it picks for the server (Arabic, for one), which garbles the line.
+const UNITS = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+export function ago(published, fallback, now = Date.now()) {
+  const seconds = Math.floor(now / 1000) - Number(published);
+  if (Number(published) > 0 && seconds >= 0) {
+    for (const [unit, size] of UNITS) {
+      const n = Math.floor(seconds / size);
+      if (n >= 1) return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+    }
+    // Under a minute means no real date: Invidious stamps trending videos "now".
+    return '';
+  }
+  return /^[\x20-\x7e]*$/.test(fallback || '') ? fallback || '' : '';
+}
+
 function videoItem(v, progress) {
   if (!v || !ids.VIDEO_ID.test(v.videoId || '')) return null;
   const durationMs = Number(v.lengthSeconds) > 0 ? Number(v.lengthSeconds) * 1000 : null;
@@ -69,7 +85,7 @@ function videoItem(v, progress) {
     author: String(v.author || ''),
     authorId: ids.CHANNEL_ID.test(v.authorId || '') ? v.authorId : null,
     durationMs,
-    published: v.publishedText || '',
+    published: ago(v.published, v.publishedText),
     views: Number.isFinite(v.viewCount) ? v.viewCount : null,
     live: !!(v.liveNow || v.isUpcoming),
     thumbnail: thumb(v.videoId),

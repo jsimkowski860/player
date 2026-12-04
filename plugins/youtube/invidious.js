@@ -27,6 +27,8 @@ export function createInvidiousClient({ baseUrl, sid, region = 'US', fetchImpl =
 
   async function request(path, { method = 'GET', auth = false, timeoutMs = 15000, query } = {}) {
     const url = new URL(path.replace(/^\/+/, ''), base);
+    // Without hl, Invidious words dates and counts in whatever language it guesses (Arabic, here).
+    url.searchParams.set('hl', 'en-US');
     for (const [key, value] of Object.entries(query || {})) if (value != null && value !== '') url.searchParams.set(key, String(value));
     const headers = { Accept: 'application/json' };
     if (auth) {

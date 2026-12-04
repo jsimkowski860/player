@@ -119,3 +119,15 @@ test('YouTube IDs go to the plugin and everything else stays with the signed-in 
   assert.deepEqual(calls, ['yt-start:plex', 'plex-start', 'yt-proxy', 'plex-proxy', 'yt-stop', 'plex-stop',
     'yt-progress:aqz-KE-bpKQ', 'plex-progress', 'yt-watched', 'plex-unwatched']);
 });
+
+test('upload dates are written in English from the timestamp, never in YouTube\'s chosen language', async () => {
+  process.env.INVIDIOUS_URL ||= '';
+  const { ago } = await import('../plugins/youtube-plugin.js');
+  const now = Date.UTC(2026, 11, 4) ;
+  assert.equal(ago(now / 1000 - 2 * 86400, 'منذ يومين', now), '2 days ago');
+  assert.equal(ago(now / 1000 - 3600, null, now), '1 hour ago');
+  assert.equal(ago(now / 1000, '0 seconds ago', now), '');
+  assert.equal(ago(now / 1000 - 400 * 86400, null, now), '1 year ago');
+  assert.equal(ago(0, 'منذ يومين', now), '');
+  assert.equal(ago(0, '5 hours ago', now), '5 hours ago');
+});
