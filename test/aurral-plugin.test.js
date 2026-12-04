@@ -46,7 +46,7 @@ test('the library lists artists, albums, tracks and genres in music-page shapes'
   assert.deepEqual(artists.items.map(a => [a.title, a.sortTitle, a.type]), [['Abba', 'Abba', 'artist'], ['The Band', 'Band', 'artist']]);
   const albums = await music.libraryItems({ view: 'albums' });
   assert.equal(albums.items[0].showRatingKey, encodeId('artist:mbid:1'), 'an album opens under its artist');
-  assert.equal(albums.items[0].thumbnail, `/api/aurral/cover/${encodeId('album:rg:1')}?size=300`);
+  assert.equal(albums.items[0].thumbnail, `/api/library/thumb?au=${encodeId('album:rg:1')}&size=300`);
   const tracks = await music.libraryItems({ view: 'tracks' });
   assert.deepEqual(tracks.items.map(t => [t.title, t.episode, t.durationMs]), [['Opening', 1, 215000], ['Second', 2, 200000]]);
   const genres = await music.libraryItems({ view: 'genres' });
@@ -91,10 +91,11 @@ test('Aurral items go to the plugin and the signed-in server keeps everything el
     }),
     playback: { start: async () => calls.push('plex-start'), proxy: async () => calls.push('plex-proxy'), stop: async () => calls.push('plex-stop') },
     watchState: { reportProgress: async () => calls.push('plex-progress'), markWatched: async () => calls.push('plex-watched'), markUnwatched: async () => {} },
+    sendThumbnail: async () => calls.push('plex-thumb'),
   };
   const streams = { start: async (_q, _r, o) => calls.push(`au-start:${o.songId}:${o.sourceId}:${o.lossless}`), proxy: async () => calls.push('au-proxy'), stop: async () => calls.push('au-stop') };
   const sources = new Map([['plex', source]]);
-  attachAurral(sources, music, streams, async (_q, _s, p) => calls.push(`scrobble:${p.timeMs}`));
+  attachAurral(sources, music, streams, async (_q, _s, p) => calls.push(`scrobble:${p.timeMs}`), async id => calls.push(`au-cover:${id}`));
   attachAurral(sources, music, streams, async () => {}); // twice changes nothing
 
   assert.ok(source.isValidId(LIBRARY_ID) && source.isValidId(encodeId('song:rec:1')) && source.isValidId('42'));
@@ -114,7 +115,9 @@ test('Aurral items go to the plugin and the signed-in server keeps everything el
   await source.watchState.reportProgress({}, { itemId: encodeId('song:rec:1'), timeMs: 5 });
   await source.watchState.reportProgress({}, { itemId: '42', timeMs: 5 });
   await source.watchState.markWatched({}, encodeId('song:rec:1'));
-  assert.deepEqual(calls, ['au-start:song:rec:1:plex:true', 'plex-start', 'au-proxy', 'plex-proxy', 'au-stop', 'plex-stop', 'scrobble:5', 'plex-progress']);
+  await source.sendThumbnail({ query: { au: 'au-x1' } }, {});
+  await source.sendThumbnail({ query: { url: '/library/metadata/1/thumb' } }, {});
+  assert.deepEqual(calls, ['au-start:song:rec:1:plex:true', 'plex-start', 'au-proxy', 'plex-proxy', 'au-stop', 'plex-stop', 'scrobble:5', 'plex-progress', 'au-cover:au-x1', 'plex-thumb']);
 });
 
 test('lossless only at High and Ultra, and only for a browser that decodes FLAC', () => {

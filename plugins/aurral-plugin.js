@@ -33,7 +33,7 @@ const SCROBBLE_AFTER_MS = 240000;
 // Library calls that take an item ID, and what each does for an Aurral one.
 const BY_ID = ['showSeasons', 'showEpisodes', 'seasonEpisodes', 'itemDetails', 'playlistItems', 'popularTracks', 'similarTracks', 'similarArtists', 'lyricTracks'];
 
-export function attachAurral(sources, music, streams, scrobble) {
+export function attachAurral(sources, music, streams, scrobble, sendCover = null) {
   for (const source of new Set(sources.values())) {
     if (source.__aurralAttached) continue;
     const original = {
@@ -45,7 +45,12 @@ export function attachAurral(sources, music, streams, scrobble) {
       reportProgress: source.watchState.reportProgress,
       markWatched: source.watchState.markWatched,
       markUnwatched: source.watchState.markUnwatched,
+      sendThumbnail: source.sendThumbnail,
     };
+    // Covers: /api/library/thumb?au=<id> (the server's own pictures carry on as before).
+    source.sendThumbnail = (req, res, ...rest) => (req.query?.au != null && sendCover
+      ? sendCover(req.query.au, req.query.size, res)
+      : original.sendThumbnail.call(source, req, res, ...rest));
     source.isValidId = id => isAurralId(id) || original.isValidId.call(source, id);
 
     source.library = req => {
@@ -121,20 +126,21 @@ export default {
       if (plays.size > 500) plays.delete(plays.keys().next().value);
     }
 
-    attachAurral(context.sources, music, streams, scrobble);
-
     // Cover art and artist pictures, through this server (the Subsonic login stays here).
-    app.get('/api/aurral/cover/:id', async (req, res) => {
-      if (!isAurralId(req.params.id)) return res.status(400).end();
-      const size = COVER_SIZE.test(String(req.query.size || '')) ? Math.min(1200, Number(req.query.size)) : 300;
+    async function sendCover(id, sizeParam, res) {
+      if (!isAurralId(String(id))) return res.status(400).end();
+      const size = COVER_SIZE.test(String(sizeParam || '')) ? Math.min(1200, Number(sizeParam)) : 300;
       try {
-        const upstream = await fetch(client.url('getCoverArt', { id: decodeId(req.params.id), size }), { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+        const upstream = await fetch(client.url('getCoverArt', { id: decodeId(id), size }), { redirect: 'manual', signal: AbortSignal.timeout(15000) });
         const type = upstream.headers.get('content-type') || '';
         if (!upstream.ok || !/^image\//.test(type) || /svg/i.test(type)) { await upstream.body?.cancel(); return res.status(404).end(); }
         res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=604800', 'Cross-Origin-Resource-Policy': 'same-origin' });
         res.send(Buffer.from(await upstream.arrayBuffer()));
       } catch { if (!res.headersSent) res.status(502).end(); }
-    });
+    }
+    attachAurral(context.sources, music, streams, scrobble, sendCover);
+    // The older address, for pages still open from before.
+    app.get('/api/aurral/cover/:id', (req, res) => sendCover(req.params.id, req.query.size, res));
 
     const check = readFileSync(path.join(here, 'aurral', 'public', 'lossless-check.js'));
     app.get(LOSSLESS_CHECK, (_req, res) => res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }).send(check));

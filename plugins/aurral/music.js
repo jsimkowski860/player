@@ -15,7 +15,8 @@ export const isAurralId = id => typeof id === 'string' && AU_ID.test(id);
 export const encodeId = subsonicId => AU_PREFIX + Buffer.from(String(subsonicId), 'utf8').toString('base64url');
 export const decodeId = id => Buffer.from(id.slice(AU_PREFIX.length), 'base64url').toString('utf8');
 
-const coverUrl = (coverArt, size) => (coverArt ? `/api/aurral/cover/${encodeId(coverArt)}?size=${size}` : null);
+// Through the core's own thumbnail route (the play bar only shows pictures from there).
+const coverUrl = (coverArt, size) => (coverArt ? `/api/library/thumb?au=${encodeId(coverArt)}&size=${size}` : null);
 const SIZES = { tiny: 120, square: 300, cover: 600 };
 // "The Beatles" files under B, as music apps list it.
 const sortName = name => String(name || '').replace(/^(the|a|an)\s+/i, '').trim() || String(name || '');
