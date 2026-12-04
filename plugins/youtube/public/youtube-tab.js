@@ -120,7 +120,8 @@ const empty = (title, text) => el('div', { class: 'yt-empty' }, el('strong', { t
 
 // ---- Screens ----------------------------------------------------------
 
-const NAV = [['home', 'Home'], ['subscriptions', 'Channels'], ['playlists', 'Playlists'], ['trending', 'Trending']];
+// No Trending tab: YouTube's trending list is now nearly all live streams, which can't play here.
+const NAV = [['home', 'Home'], ['subscriptions', 'Channels'], ['playlists', 'Playlists']];
 
 function frame() {
   const nav = el('nav', { class: 'yt-nav', 'aria-label': 'YouTube' });
@@ -138,6 +139,7 @@ const screens = {
     const data = await api('/api/youtube/home');
     const parts = [];
     if (data.continue.length) parts.push(section('Continue watching', videoRow(data.continue)));
+    if (data.popular?.length) parts.push(section('Popular on your channels', videoRow(data.popular)));
     if (data.subscriptions.length) parts.push(section('Latest from your channels', videoGrid(data.subscriptions)));
     else parts.push(section(null, empty(data.account ? 'No subscriptions yet' : 'No YouTube account linked',
       data.account ? 'Search for a channel and tap Subscribe, or import your YouTube subscriptions into Invidious.' : 'Search works without one.')));

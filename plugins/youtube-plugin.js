@@ -246,14 +246,33 @@ export default {
     const videos = (list, progress) => compact((Array.isArray(list) ? list : []).filter(v => !v.type || v.type === 'video' || v.type === 'shortVideo').map(v => videoItem(v, progress)));
     const settle = async promise => { try { return await promise; } catch { return null; } };
 
+    // YouTube's trending list is now mostly live streams, which the player can't play.
+    const playable = list => list.filter(item => !item.live && item.durationMs);
+    // "Popular on your channels": your subscriptions' uploads from the last two weeks
+    // (a month if that is thin), unwatched, most viewed first, two per channel at most.
+    function popularFrom(list, feed) {
+      const published = new Map([...(feed?.notifications || []), ...(feed?.videos || [])].map(v => [v.videoId, Number(v.published) || 0]));
+      const now = Date.now() / 1000;
+      const within = days => playable(list).filter(item => !item.watched && now - (published.get(item.videoId) || 0) < days * 86400);
+      let pool = within(14);
+      if (pool.length < 12) pool = within(30);
+      const perChannel = new Map();
+      return pool.sort((a, b) => (b.views || 0) - (a.views || 0)).filter(item => {
+        const n = perChannel.get(item.authorId) || 0;
+        perChannel.set(item.authorId, n + 1);
+        return n < 2;
+      }).slice(0, 20);
+    }
+
     app.get('/api/youtube/status', route(async () => ({ account: !!process.env.INVIDIOUS_SID })));
 
     app.get('/api/youtube/home', route(async req => {
       const progress = await progressFor(req);
       const [feed, trending] = await Promise.all([
-        process.env.INVIDIOUS_SID ? settle(client.feed({ maxResults: 40 })) : null,
+        process.env.INVIDIOUS_SID ? settle(client.feed({ maxResults: 200 })) : null,
         settle(client.trending()),
       ]);
+      const recent = videos([...(feed?.notifications || []), ...(feed?.videos || [])], progress);
       const resume = [...progress.values()]
         .filter(e => !e.watched && e.timeMs > 30000 && (!e.durationMs || e.timeMs < e.durationMs * WATCHED_AT))
         .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
@@ -261,8 +280,9 @@ export default {
       return {
         account: !!process.env.INVIDIOUS_SID,
         continue: compact(resumeInfo.map(info => (info ? videoItem(info, progress) : null))),
-        subscriptions: videos([...(feed?.notifications || []), ...(feed?.videos || [])], progress),
-        trending: videos(trending, progress).slice(0, 30),
+        subscriptions: recent.slice(0, 40),
+        popular: popularFrom(recent, feed),
+        trending: playable(videos(trending, progress)).slice(0, 30),
       };
     }));
     app.get('/api/youtube/feed', route(async req => {
@@ -271,7 +291,7 @@ export default {
     }));
     app.get('/api/youtube/trending', route(async req => {
       const [list, progress] = await Promise.all([client.trending(), progressFor(req)]);
-      return { items: videos(list, progress) };
+      return { items: playable(videos(list, progress)) };
     }));
     app.get('/api/youtube/popular', route(async req => {
       const [list, progress] = await Promise.all([client.popular(), progressFor(req)]);
