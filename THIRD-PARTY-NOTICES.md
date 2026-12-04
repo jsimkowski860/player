@@ -75,3 +75,9 @@ The names "FreeStuffCrazy" and "FreeStuffCrazy Player" and the FreeStuffCrazy lo
 not licensed under the MIT license; forks should use their own name and logo.
 Tesla, Plex, Jellyfin, YouTube and other product names are trademarks of their respective
 owners. FreeStuffCrazy Player is an independent project and is not endorsed by them.
+
+## Inter (SimkoPlex theme)
+
+`public/brand/fonts/inter-latin-wght-normal.woff2` is the Inter typeface by Rasmus Andersson, from the
+`@fontsource-variable/inter` 5.2.5 package, under the SIL Open Font License 1.1. The full license is in
+`public/brand/fonts/Inter-OFL.txt`.

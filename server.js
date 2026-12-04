@@ -84,7 +84,9 @@ const recentlyMarked = createRecentlyMarked();
 const sourceFor = req => sessionSourceFor(req) || defaultSource;
 // Pages and endpoints anyone may load, signed in or not.
 const SIGN_IN_PAGES = new Set(['/login', '/login.html']);
-const PUBLIC_PATHS = new Set(['/login', '/login.html', '/safe-navigation.js', '/icons.js', '/favicon.svg', '/api/auth/sources', '/api/auth/setup']);
+const PUBLIC_PATHS = new Set(['/login', '/login.html', '/safe-navigation.js', '/icons.js', '/favicon.svg', '/api/auth/sources', '/api/auth/setup',
+  // SimkoPlex theme: what the sign-in page needs before anyone is signed in (static, nothing account-specific).
+  '/brand/simkoplex.css', '/brand/logo-full.webp', '/brand/fonts/inter-latin-wght-normal.woff2', '/brand/apple-touch-icon.png']);
 // Plugins may list pages and APIs of their own that work without signing in
 // (`publicPaths`, exact paths). They must not expose anything account-specific.
 const pluginPublicPaths = new Set(plugins.flatMap(plugin => (Array.isArray(plugin.publicPaths) ? plugin.publicPaths : [])

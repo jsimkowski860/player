@@ -1,0 +1,178 @@
+/* SimkoPlex theme for the player — an Overseerr/Seerr-style look.
+   Loaded LAST in every page's <head>, so these rules win over the page's own
+   <style> at equal specificity. Keeping the brand in this one file (plus the
+   header markup and assets in /brand/) keeps upstream merges small.
+   Palette = Tailwind gray/indigo/purple, as Overseerr uses. */
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/brand/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+  --sp-bg: #111827;          /* gray-900 */
+  --sp-surface: #1f2937;     /* gray-800 */
+  --sp-surface-2: #374151;   /* gray-700 */
+  --sp-border: #374151;      /* gray-700 */
+  --sp-border-strong: #4b5563; /* gray-600 */
+  --sp-text: #e5e7eb;        /* gray-200 */
+  --sp-muted: #9ca3af;       /* gray-400 */
+  --sp-accent: #6366f1;      /* indigo-500 */
+  --sp-accent-strong: #4f46e5; /* indigo-600 */
+  --sp-accent-soft: #818cf8; /* indigo-400 */
+  --sp-gradient: linear-gradient(135deg, #4f46e5, #9333ea); /* indigo-600 → purple-600 */
+  --sp-font: 'Inter', -apple-system, system-ui, sans-serif;
+}
+
+html, body { background: var(--sp-bg); color: var(--sp-text); font-family: var(--sp-font); }
+html.music, html.music body { background: var(--sp-bg); }
+button, input, select, textarea { font-family: var(--sp-font); }
+
+/* ---------- Header / brand ---------- */
+.brandLink { gap: 10px; }
+.brandLink:hover, .brandLink:focus-visible { text-decoration: none; opacity: .9; }
+.pageHeader .brandLogoImg { width: auto; height: 40px; }
+.brandPlayerSuffix {
+  margin-left: 0; font-size: 22px; font-weight: 800; letter-spacing: -.01em;
+  background: linear-gradient(90deg, #fff 0%, #c7d2fe 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.brandFallback { font-weight: 800; }
+.pageHeader {
+  position: sticky; top: 0; z-index: 20;
+  margin: -16px -16px 16px; padding: 12px 16px;
+  background: rgba(17, 24, 39, .85);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(55, 65, 81, .6);
+}
+@media (max-width: 600px) {
+  .pageHeader { margin: calc(-1 * max(12px, env(safe-area-inset-top))) -12px 12px; padding: 10px 12px; }
+  .pageHeader .brandLogoImg { height: 32px; }
+  .brandPlayerSuffix { font-size: 18px; }
+}
+#fullscreenBtn { background: var(--sp-surface); border-color: var(--sp-border-strong); border-radius: 8px; color: var(--sp-text); }
+
+/* ---------- Tabs, chips, search ---------- */
+.libraries button, .categories button {
+  background: var(--sp-surface); color: var(--sp-text); border: 1px solid var(--sp-border);
+  border-radius: 8px; font-weight: 500; transition: background-color .15s, border-color .15s;
+}
+.libraries button:hover, .categories button:hover { background: var(--sp-surface-2); }
+.libraries button.active, .categories button.active {
+  background: var(--sp-gradient); border-color: transparent; color: #fff; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, .35);
+}
+.libraries button .searchCount { background: var(--sp-accent); color: #fff; }
+.libraries button .searchCount.none { background: var(--sp-surface-2); color: var(--sp-muted); }
+.libraries button.active .searchCount { background: #fff; color: var(--sp-accent-strong); }
+.tabArrow, .carouselBtn { background: rgba(31, 41, 55, .9); border-color: var(--sp-border-strong); }
+.tabArrow:active, .carouselBtn:active { background: var(--sp-accent-strong); border-color: var(--sp-accent); }
+
+#searchInput {
+  background: rgba(17, 24, 39, .8); color: var(--sp-text);
+  border: 1px solid var(--sp-border-strong); border-radius: 9999px; padding-left: 16px;
+}
+#searchInput:focus { outline: none; border-color: var(--sp-accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, .35); }
+#searchForm button { background: var(--sp-accent-strong); border-color: var(--sp-accent); color: #fff; border-radius: 9999px; font-weight: 600; }
+#searchForm button:hover { background: var(--sp-accent); }
+#searchForm #searchClear { background: var(--sp-surface-2); }
+#viewSwitch button { background: var(--sp-surface); border-color: var(--sp-border); color: var(--sp-text); }
+#viewSwitch button[aria-selected="true"] { background: var(--sp-gradient); border-color: transparent; }
+
+/* ---------- Section headings (Overseerr "slider" titles) ---------- */
+#continueSection h2, #recentSection h2, #popularSection h2, .similarSection h2 {
+  font-size: 18px; font-weight: 700; color: #fff; letter-spacing: -.01em; margin-bottom: 12px;
+}
+
+/* ---------- Poster cards ---------- */
+.card .thumbWrap, .continueCard .thumbWrap, .recentCard .thumbWrap {
+  border-radius: 12px; background: var(--sp-surface);
+  box-shadow: 0 0 0 1px var(--sp-border), 0 4px 12px rgba(0, 0, 0, .35);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+@media (hover: hover) {
+  .card:hover .thumbWrap, .continueCard:hover .thumbWrap, .recentCard:hover .thumbWrap {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 1px var(--sp-border-strong), 0 10px 24px rgba(0, 0, 0, .5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card .thumbWrap, .continueCard .thumbWrap, .recentCard .thumbWrap { transition: none; }
+  .card:hover .thumbWrap, .continueCard:hover .thumbWrap, .recentCard:hover .thumbWrap { transform: none; }
+}
+.grid.trackList .card .thumbWrap { box-shadow: none; border-radius: 6px; }
+.grid.trackList .card:hover { background: var(--sp-surface); }
+.grid.trackList .card:hover .thumbWrap { transform: none; }
+.thumbWrap.noArt::after { background: linear-gradient(160deg, #4338ca, #1e1b4b); font-family: var(--sp-font); }
+.card .title, .continueCard .title, .recentCard .title { margin-top: 6px; font-weight: 500; color: var(--sp-text); }
+.card .meta, .continueCard .meta, .recentCard .meta { color: var(--sp-muted); }
+.progressBar { background: rgba(255, 255, 255, .2); }
+.progressBar .fill { background: var(--sp-accent); }
+#loading .spinner { border-top-color: var(--sp-accent); }
+
+/* ---------- Detail screens ---------- */
+#detailBackdropFade { background: linear-gradient(to top, var(--sp-bg) 5%, rgba(17, 24, 39, .4) 60%, rgba(17, 24, 39, .75)); }
+#backdropFade { background: linear-gradient(to top, var(--sp-bg) 10%, rgba(17, 24, 39, .45) 55%, rgba(17, 24, 39, .8)); }
+#detailBack, #back { background: rgba(31, 41, 55, .7); border-color: var(--sp-border-strong); border-radius: 8px; }
+#detailPoster, #poster { border-radius: 12px; box-shadow: 0 0 0 1px var(--sp-border), 0 10px 30px rgba(0, 0, 0, .6); }
+#detailTitle, #title { font-weight: 800; letter-spacing: -.02em; }
+#detailMeta .badge, .badge { border-color: var(--sp-border-strong); border-radius: 9999px; padding: 2px 8px; }
+#detailActions button, #libraryActions button { background: var(--sp-surface-2); color: #fff; border-radius: 8px; }
+#detailActions button.primary, #libraryActions button.primary { background: var(--sp-accent-strong); color: #fff; box-shadow: 0 0 0 1px var(--sp-accent) inset; }
+#detailActions button.primary:hover, #libraryActions button.primary:hover { background: var(--sp-accent); }
+button.cta.primary, .buttons .primary { background: var(--sp-accent-strong); color: #fff; }
+button.cta.secondary, .buttons .secondary { background: rgba(55, 65, 81, .8); color: #fff; }
+#detailSummaryToggle, #popularMore, .jellyfinForm .help a { color: var(--sp-accent-soft); }
+
+/* ---------- A-Z bar ---------- */
+#letterBar { background: rgba(31, 41, 55, .7); }
+#letterBar button.scrubbing, #letterBar button:not(:disabled):active, #letterBar button.pending, #letterBubble { background: var(--sp-accent); color: #fff; }
+#letterBar button, #letterBubble { font-family: var(--sp-font); }
+
+/* ---------- Mini player bar (music) ---------- */
+#nowPlaying { background: var(--sp-bg); }
+#playbar { background: rgba(31, 41, 55, .95); border-top-color: var(--sp-border); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+#playbarFill { background: var(--sp-accent); }
+#playbarTitle, #playbarArtist, #playbarTime, #playbarControls #playbarExpand { font-family: var(--sp-font); }
+#playbarArtist { color: var(--sp-muted); }
+#playbarControls #playbarExpand, #playbarPlay { background: var(--sp-accent-strong); color: #fff; }
+#playbarControls button.busy::after { border-color: rgba(255, 255, 255, .3); border-top-color: #fff; }
+
+/* ---------- Playback screen (canvas2) ---------- */
+#seekBar, #dimPanel input { accent-color: var(--sp-accent); }
+#resumeBanner, #audioUnlockBtn { background: var(--sp-accent-strong); font-family: var(--sp-font); }
+
+/* ---------- Sign-in page (Overseerr login card) ---------- */
+body:has(> #card) {
+  background:
+    radial-gradient(ellipse at 20% 10%, rgba(79, 70, 229, .35), transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgba(147, 51, 234, .25), transparent 55%),
+    var(--sp-bg);
+}
+#card.card {
+  background: rgba(31, 41, 55, .55);
+  border: 1px solid rgba(75, 85, 99, .6); border-radius: 16px;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .45);
+  max-width: 400px; width: min(400px, 92vw);
+}
+#card.card.wide { width: min(960px, 92vw); max-width: min(960px, 92vw); }
+#card .brandLink { flex-direction: column; }
+#card .brandLogoImg { width: 220px; height: auto; }
+#card .brandPlayerSuffix { display: none; }
+#card p { color: var(--sp-muted); }
+#card .signIn { border-radius: 8px; font-weight: 600; }
+#card .signIn:not(.jellyfin):not(.emby):not(.other) { background: #e5a00d; color: #111; } /* Plex's own colour */
+#card a.signIn.other { background: var(--sp-surface-2); color: #fff; }
+.jellyfinForm input, #pinInput, #linkCode, #jellyfinCode, .serverRow {
+  background: rgba(17, 24, 39, .8); border-color: var(--sp-border-strong); color: var(--sp-text);
+}
+.jellyfinForm input:focus, #pinInput:focus { outline: none; border-color: var(--sp-accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, .35); }
+.serverRow:hover:not(:disabled), .serverRow:focus-visible { border-color: var(--sp-accent); }
+#pinForm button { background: var(--sp-accent-strong); color: #fff; }
+.userTile img, .userTile .avatarFallback { box-shadow: 0 0 0 2px var(--sp-border-strong); }
+.userTile:hover img, .userTile:focus-visible img, .userTile:hover .avatarFallback { box-shadow: 0 0 0 3px var(--sp-accent); }
+#credit a { color: var(--sp-muted); }
