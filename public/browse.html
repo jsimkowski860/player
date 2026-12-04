@@ -1517,6 +1517,7 @@
       [...librariesEl.children].forEach((btn) => btn.classList.toggle('active', btn.dataset.id === tab.id));
       revealActiveTab();
       gridEl.style.display = 'none';
+      gridControlsEl.hidden = true; // a library's view pills and Play buttons are not this tab's
       activePluginTab = tab;
       updateSearchPlaceholder();
       await tab.onOpen();
@@ -1541,7 +1542,7 @@
         button.textContent = candidate.label;
         button.addEventListener('click', () => {
           if (candidate.id === currentView) return;
-          if (searchState) showSearchResults(lib, candidate.id); else openLibrary(lib, candidate.id);
+          if (searchState) showSearchResults(lib, candidate.id); else openLibrary(lib, candidate.id, { switchingView: true });
         });
         viewSwitchEl.appendChild(button);
       }
@@ -1576,8 +1577,22 @@
       return { items, total: Math.max(total === Infinity ? items.length : total, items.length) };
     }
 
-    async function openLibrary(lib, wantedView = lib.id === currentLibraryId ? currentView : null) {
+    // `switchingView`: another view of the library already open (Artists → Tracks). The rows
+    // above stay as they are and the view pills stay where they were on screen, rather than
+    // the page jumping to the top with the list below all of the rows again.
+    async function openLibrary(lib, wantedView = lib.id === currentLibraryId ? currentView : null, { switchingView = false } = {}) {
       if (!keepsMusicPlaying(lib)) musicHost.stop(); // movies and shows are not music
+      const sameLibrary = switchingView && onLibraryPage && lib.id === currentLibraryId;
+      const anchorTop = sameLibrary ? gridControlsEl.getBoundingClientRect().top : null;
+      // While the list is redrawn, the page keeps its height so the browser does not scroll.
+      gridEl.style.minHeight = sameLibrary ? `${gridEl.offsetHeight}px` : '';
+      let anchored = !sameLibrary;
+      const keepAnchor = () => {
+        if (anchored) return;
+        anchored = true;
+        gridEl.style.minHeight = '';
+        window.scrollBy(0, gridControlsEl.getBoundingClientRect().top - anchorTop);
+      };
       endSearch();
       const view = viewGuard.begin();
       onLibraryPage = true;
@@ -1587,13 +1602,15 @@
       closeActiveTab();
       updateSearchPlaceholder();
       gridEl.style.display = '';
-      renderContinueRow();
-      recentRow.innerHTML = '';
-      recentRow.scrollLeft = 0;
-      hubSectionsEl.replaceChildren();
-      showRecentSection(false);
+      if (!sameLibrary) {
+        renderContinueRow();
+        recentRow.innerHTML = '';
+        recentRow.scrollLeft = 0;
+        hubSectionsEl.replaceChildren();
+        showRecentSection(false);
+      }
       hideDetailHeader();
-      if (lib.type !== 'playlists') loadRecentlyAdded(lib.id);
+      if (lib.type !== 'playlists' && !sameLibrary) loadRecentlyAdded(lib.id);
       [...librariesEl.children].forEach((btn) => btn.classList.toggle('active', btn.dataset.id === lib.id));
       revealActiveTab();
       showLoading();
@@ -1609,15 +1626,18 @@
             clearLoading();
             currentLibraryItems = loaded;
             renderGrid(loaded, { total: all });
+            keepAnchor();
           },
         });
         if (!view.isCurrent()) return; // another tab was chosen while this was loading
         clearLoading();
         currentLibraryItems = items;
         renderGrid(items, { total });
+        keepAnchor();
         offerLibraryPlay(lib);
       } catch (err) {
         if (!view.isCurrent() || wasAborted(err)) return;
+        keepAnchor();
         showMessage(`Failed to load: ${err.message}`);
       }
     }

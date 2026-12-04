@@ -735,7 +735,11 @@ test('a search covers every tab: each shows its count, the chosen one is lit, an
   assert.match(page, /if \(searchState\) showSearchResults\(lib, searchViewOf\(lib\)\); else openLibrary\(lib\);/, 'a tab shows its results while searching');
   assert.match(page, /btn\.classList\.toggle\('active', selected\)/, 'the tab on screen is lit');
   assert.match(page, /setAttribute\('aria-current', 'true'\)/);
-  assert.match(page, /if \(searchState\) showSearchResults\(lib, candidate\.id\); else openLibrary\(lib, candidate\.id\);/, 'music views switch inside the results');
+  assert.match(page, /if \(searchState\) showSearchResults\(lib, candidate\.id\); else openLibrary\(lib, candidate\.id, \{ switchingView: true \}\);/, 'music views switch inside the results');
+  assert.match(page, /const sameLibrary = switchingView && onLibraryPage && lib\.id === currentLibraryId;/, 'switching views stays in place');
+  assert.match(page, /if \(lib\.type !== 'playlists' && !sameLibrary\) loadRecentlyAdded\(lib\.id\);/, 'the rows above are not reloaded for another view');
+  assert.match(page, /window\.scrollBy\(0, gridControlsEl\.getBoundingClientRect\(\)\.top - anchorTop\)/, 'the view pills stay where they were on screen');
+  assert.match(page, /gridEl\.style\.display = 'none';\n\s+gridControlsEl\.hidden = true;/, 'a plugin tab hides the library view pills');
   assert.doesNotMatch(page, /<button id="back">/, 'the toolbar has no back button');
   assert.doesNotMatch(page, /showBack|backEl/);
   assert.match(page, /<button type="button" id="searchClear" aria-label="Clear search"/, 'the search box has a clear button');
