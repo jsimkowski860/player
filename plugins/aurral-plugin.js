@@ -15,6 +15,16 @@ import { createSubsonicClient } from './aurral/subsonic.js';
 import { createAurralMusic, isAurralId, decodeId, LIBRARY_ID } from './aurral/music.js';
 import { createAurralStreams } from './aurral/stream.js';
 import { normalizeQuality } from '../public/engine/quality-tiers.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const LOSSLESS_CHECK = '/aurral/lossless-check.js';
+// Lossless at High (the default) and Ultra, when the browser said it decodes FLAC
+// (lossless-check.js). Medium and Low, which Auto picks on a weak connection, stay AAC.
+const LOSSLESS_TIERS = new Set(['ultra', 'high']);
+export const wantsLossless = (req, quality) => LOSSLESS_TIERS.has(quality) && /(?:^|;\s*)au_lossless=1(?:;|$)/.test(String(req.headers?.cookie || ''));
 
 const enabled = () => !!(process.env.AURRAL_URL && process.env.AURRAL_USER && process.env.AURRAL_PASSWORD);
 const COVER_SIZE = /^\d{2,4}$/;
@@ -61,7 +71,10 @@ export function attachAurral(sources, music, streams, scrobble) {
     };
 
     source.playback.start = (req, res, options) => (isAurralId(options?.itemId)
-      ? streams.start(req, res, { ...options, songId: decodeId(options.itemId), sourceId: source.id, quality: normalizeQuality(req.query.quality) })
+      ? (() => {
+        const quality = normalizeQuality(req.query.quality);
+        return streams.start(req, res, { ...options, songId: decodeId(options.itemId), sourceId: source.id, quality, lossless: wantsLossless(req, quality) });
+      })()
       : original.start.call(source.playback, req, res, options));
     source.playback.proxy = (req, res, options) => (String(req.params?.[0] || '').startsWith('au/')
       ? streams.proxy(req, res, options)
@@ -123,7 +136,15 @@ export default {
       } catch { if (!res.headersSent) res.status(502).end(); }
     });
 
+    const check = readFileSync(path.join(here, 'aurral', 'public', 'lossless-check.js'));
+    app.get(LOSSLESS_CHECK, (_req, res) => res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }).send(check));
+
     music.warm().then(cat => console.log(`Aurral: on, ${cat.artists.length} artists, ${cat.albums.length} albums, ${cat.songs.length} tracks from ${client.base.origin}.`))
       .catch(err => console.error(`Aurral: could not read the library yet (${err.message}).`));
+  },
+
+  // The FLAC check, on the browse page and in the player.
+  getFrontendAssets() {
+    return enabled() ? { scripts: [LOSSLESS_CHECK], playerScripts: [LOSSLESS_CHECK] } : null;
   },
 };

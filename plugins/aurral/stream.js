@@ -3,6 +3,13 @@
 // from the track's length before ffmpeg starts, so playback begins as soon as the
 // first segment is ready; ffmpeg converts the rest in the background into a
 // temporary folder, which should be a RAM disk (the compose file mounts /tmp as tmpfs).
+//
+// Lossless: when the browser can decode FLAC and the track is lossless (FLAC, ALAC,
+// WAV…), it is sent as FLAC in fragmented-MP4 HLS instead, bit-for-bit the same audio
+// (above 48 kHz it is brought down to 48 kHz, and more than two channels to stereo,
+// to keep a hotspot's data in hand). Packing FLAC is quick (about half a second for a
+// five-minute track), so that playlist is ffmpeg's own, served once it is complete.
+// If anything goes wrong there, the track plays as AAC.
 
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -11,7 +18,10 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 
 export const MUSIC_KBPS = { ultra: 320, high: 256, medium: 192, low: 128 };
-const SEGMENT_PATH = /^au\/([a-f0-9]{32})\/(\d{1,5})\.ts$/;
+const SEGMENT_PATH = /^au\/([a-f0-9]{32})\/(\d{1,5}\.ts|\d{1,5}\.m4s|init\.mp4)$/;
+const LOSSLESS_CODECS = /^(flac|alac|wavpack|ape|tta|truehd|mlp|pcm_\w+)$/;
+const CONTENT_TYPES = { ts: 'video/mp2t', m4s: 'audio/mp4', mp4: 'audio/mp4' };
+const LOSSLESS_TIMEOUT_MS = 30000;
 const MAX_STREAMS = 12;
 const STREAM_MAX_AGE_MS = 3 * 3600 * 1000;
 const MAX_CONVERSIONS = 3;
@@ -19,7 +29,7 @@ const SEGMENT_SECONDS = 6;
 const SEGMENT_WAIT_MS = 20000;
 
 export function createAurralStreams({ client }) {
-  const streams = new Map(); // sessionId → { dir, at, count, done, failed }
+  const streams = new Map(); // sessionId → { dir, at, count | files, done, failed }
   let converting = 0;
 
   async function forget(sessionId) {
@@ -34,18 +44,71 @@ export function createAurralStreams({ client }) {
     while (streams.size >= MAX_STREAMS) await forget(streams.keys().next().value);
   }
 
-  // The track's exact length, from its header (a fraction of a second, even for FLAC over HTTP).
-  function probeSeconds(sourceUrl) {
+  // The track's exact length and format, from its header (a fraction of a second, even over HTTP).
+  function probe(sourceUrl) {
     return new Promise((resolve, reject) => {
-      const child = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', sourceUrl], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels:format=duration', '-of', 'json', sourceUrl], { stdio: ['ignore', 'pipe', 'ignore'] });
       let out = '';
       child.stdout.on('data', chunk => { out += chunk; });
       child.on('error', reject);
       child.on('close', code => {
-        const seconds = Number.parseFloat(out);
-        if (code === 0 && seconds > 0) resolve(seconds); else reject(new Error(`ffprobe ${code}`));
+        let info = null;
+        try { info = JSON.parse(out); } catch { /* below */ }
+        const seconds = Number.parseFloat(info?.format?.duration);
+        const audio = info?.streams?.[0] || {};
+        if (code === 0 && seconds > 0) resolve({ seconds, codec: String(audio.codec_name || ''), sampleRate: Number(audio.sample_rate) || 0, channels: Number(audio.channels) || 2 });
+        else reject(new Error(`ffprobe ${code}`));
       });
     });
+  }
+
+  // The whole track as FLAC in fMP4 HLS, finished before the playlist is served.
+  function packLossless(sourceUrl, dir, { sampleRate, channels }) {
+    return new Promise(resolve => {
+      const child = spawn('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-nostdin',
+        '-i', sourceUrl,
+        '-map', '0:a:0', '-vn', '-c:a', 'flac', '-strict', '-2',
+        ...(sampleRate > 48000 ? ['-ar', '48000'] : []),
+        ...(channels > 2 ? ['-ac', '2'] : []),
+        '-f', 'hls', '-hls_time', String(SEGMENT_SECONDS), '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
+        '-hls_fmp4_init_filename', 'init.mp4', '-hls_list_size', '0',
+        '-hls_segment_filename', path.join(dir, '%d.m4s'), path.join(dir, 'index.m3u8'),
+      ], { stdio: ['pipe', 'ignore', 'pipe'] });
+      let errors = '';
+      // No signals (the container may not send them): closing stdin and waiting is the timeout.
+      const timer = setTimeout(() => { child.stdin.destroy(); resolve({ ok: false, error: 'timed out' }); }, LOSSLESS_TIMEOUT_MS);
+      child.stdin.on('error', () => {});
+      child.stderr.on('data', chunk => { if (errors.length < 1000) errors += chunk; });
+      child.on('error', err => { clearTimeout(timer); resolve({ ok: false, error: err.message }); });
+      child.on('close', code => {
+        clearTimeout(timer);
+        resolve(code === 0 ? { ok: true } : { ok: false, error: `ffmpeg ${code}: ${errors.replace(/https?:\/\/\S+/g, '<url>').trim().slice(0, 200)}` });
+      });
+    });
+  }
+
+  async function startLossless(sourceUrl, info) {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'au-'));
+    const result = await packLossless(sourceUrl, dir, info);
+    let playlist = '';
+    if (result.ok) playlist = await readFile(path.join(dir, 'index.m3u8'), 'utf8').catch(() => '');
+    if (!playlist.includes('#EXT-X-ENDLIST')) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      console.error(`Aurral: lossless packing failed, playing AAC (${result.error || 'no playlist'}).`);
+      return null;
+    }
+    const sessionId = crypto.randomBytes(16).toString('hex');
+    const files = new Set();
+    const rewritten = playlist.split('\n').map(line => {
+      const map = /^#EXT-X-MAP:URI="(init\.mp4)"/.exec(line);
+      if (map) { files.add(map[1]); return `#EXT-X-MAP:URI="/proxy/au/${sessionId}/${map[1]}"`; }
+      const segment = /^(\d{1,5}\.m4s)$/.exec(line.trim());
+      if (segment) { files.add(segment[1]); return `/proxy/au/${sessionId}/${segment[1]}`; }
+      return line;
+    }).join('\n');
+    streams.set(sessionId, { dir, at: Date.now(), files, done: true, failed: false });
+    return { sessionId, playlist: rewritten };
   }
 
   // Runs in the background; each segment appears (renamed from .tmp) only once it is complete.
@@ -78,18 +141,28 @@ export function createAurralStreams({ client }) {
   }
 
   return {
-    async start(req, res, { songId, itemId, state, sourceId, quality }) {
+    async start(req, res, { songId, itemId, state, sourceId, quality, lossless = false }) {
       if (converting >= MAX_CONVERSIONS) {
         throw Object.assign(new Error('busy'), { userMessage: 'The music server is busy. Try again in a moment.', status: 503 });
       }
       await prune();
       const sourceUrl = client.url('stream', { id: songId }).href;
-      let seconds;
-      try { seconds = await probeSeconds(sourceUrl); } catch (err) {
+      let info;
+      try { info = await probe(sourceUrl); } catch (err) {
         console.error(`Aurral: could not read a track: ${err.message}`);
         throw Object.assign(new Error('probe failed'), { userMessage: 'This track could not be played.', status: 502 });
       }
-      const durations = plannedSegments(seconds);
+      if (lossless && LOSSLESS_CODECS.test(info.codec)) {
+        converting++;
+        let made;
+        try { made = await startLossless(sourceUrl, info); } finally { converting--; }
+        if (made) {
+          state.active = { source: sourceId, aurral: true, sessionId: made.sessionId, itemId };
+          res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+          return res.send(made.playlist);
+        }
+      }
+      const durations = plannedSegments(info.seconds);
       // Padding (only ever a fraction of a second of silence) guarantees the last planned segment exists.
       const padTo = (durations.length - 1) * SEGMENT_SECONDS + 0.25;
       const sessionId = crypto.randomBytes(16).toString('hex');
@@ -119,15 +192,17 @@ export function createAurralStreams({ client }) {
       const match = SEGMENT_PATH.exec(String(req.params?.[0] || ''));
       if (!match || !ownsSession(match[1])) return res.status(403).end();
       const stream = streams.get(match[1]);
-      const index = Number(match[2]);
-      if (!stream || index >= stream.count) return res.status(404).end();
-      const file = path.join(stream.dir, `${index}.ts`);
+      const name = match[2];
+      const known = stream && (stream.files ? stream.files.has(name) : name.endsWith('.ts') && Number.parseInt(name, 10) < stream.count);
+      if (!known) return res.status(404).end();
+      const file = path.join(stream.dir, name);
+      const type = CONTENT_TYPES[name.split('.').pop()];
       // Wait for ffmpeg to finish this segment; past the wait, the player asks again after a 503.
       const until = Date.now() + SEGMENT_WAIT_MS;
       for (;;) {
         try {
           const body = await readFile(file);
-          res.set({ 'Content-Type': 'video/mp2t', 'Cache-Control': 'private, max-age=3600' });
+          res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=3600' });
           return res.send(body);
         } catch { /* not there yet */ }
         if (stream.failed || (stream.done && !streams.has(match[1]))) return res.status(502).end();

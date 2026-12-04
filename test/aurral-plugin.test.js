@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAurralMusic, encodeId, decodeId, isAurralId, LIBRARY_ID } from '../plugins/aurral/music.js';
-import { attachAurral } from '../plugins/aurral-plugin.js';
+import { attachAurral, wantsLossless } from '../plugins/aurral-plugin.js';
 
 const ARTIST = { id: 'artist:mbid:1', name: 'The Band', coverArt: 'artist:mbid:1', albumCount: 1 };
 const ALBUM = { id: 'album:rg:1', name: 'First Record', artist: 'The Band', artistId: 'artist:mbid:1', coverArt: 'album:rg:1', songCount: 2, year: 1999, genre: 'Rock', genres: [{ name: 'Rock' }, { name: 'Indie' }] };
@@ -92,7 +92,7 @@ test('Aurral items go to the plugin and the signed-in server keeps everything el
     playback: { start: async () => calls.push('plex-start'), proxy: async () => calls.push('plex-proxy'), stop: async () => calls.push('plex-stop') },
     watchState: { reportProgress: async () => calls.push('plex-progress'), markWatched: async () => calls.push('plex-watched'), markUnwatched: async () => {} },
   };
-  const streams = { start: async (_q, _r, o) => calls.push(`au-start:${o.songId}:${o.sourceId}`), proxy: async () => calls.push('au-proxy'), stop: async () => calls.push('au-stop') };
+  const streams = { start: async (_q, _r, o) => calls.push(`au-start:${o.songId}:${o.sourceId}:${o.lossless}`), proxy: async () => calls.push('au-proxy'), stop: async () => calls.push('au-stop') };
   const sources = new Map([['plex', source]]);
   attachAurral(sources, music, streams, async (_q, _s, p) => calls.push(`scrobble:${p.timeMs}`));
   attachAurral(sources, music, streams, async () => {}); // twice changes nothing
@@ -105,7 +105,7 @@ test('Aurral items go to the plugin and the signed-in server keeps everything el
   assert.deepEqual(await lib.itemDetails('42'), { from: 'plex', id: '42' });
   assert.deepEqual((await lib.playlists()).map(p => p.title), ['Plex list', '★ Starred', 'Discover']);
 
-  await source.playback.start({ query: { quality: 'high' } }, {}, { itemId: encodeId('song:rec:1') });
+  await source.playback.start({ query: { quality: 'high' }, headers: { cookie: 'a=b; au_lossless=1' } }, {}, { itemId: encodeId('song:rec:1') });
   await source.playback.start({ query: {} }, {}, { itemId: '42' });
   await source.playback.proxy({ params: ['au/0123456789abcdef0123456789abcdef/0.ts'] }, {}, {});
   await source.playback.proxy({ params: ['video/:/transcode/x.ts'] }, {}, {});
@@ -114,5 +114,14 @@ test('Aurral items go to the plugin and the signed-in server keeps everything el
   await source.watchState.reportProgress({}, { itemId: encodeId('song:rec:1'), timeMs: 5 });
   await source.watchState.reportProgress({}, { itemId: '42', timeMs: 5 });
   await source.watchState.markWatched({}, encodeId('song:rec:1'));
-  assert.deepEqual(calls, ['au-start:song:rec:1:plex', 'plex-start', 'au-proxy', 'plex-proxy', 'au-stop', 'plex-stop', 'scrobble:5', 'plex-progress']);
+  assert.deepEqual(calls, ['au-start:song:rec:1:plex:true', 'plex-start', 'au-proxy', 'plex-proxy', 'au-stop', 'plex-stop', 'scrobble:5', 'plex-progress']);
+});
+
+test('lossless only at High and Ultra, and only for a browser that decodes FLAC', () => {
+  const yes = { headers: { cookie: 'session=x; au_lossless=1' } };
+  assert.ok(wantsLossless(yes, 'high') && wantsLossless(yes, 'ultra'));
+  assert.ok(!wantsLossless(yes, 'medium') && !wantsLossless(yes, 'low'));
+  assert.ok(!wantsLossless({ headers: { cookie: 'au_lossless=0' } }, 'ultra'));
+  assert.ok(!wantsLossless({ headers: {} }, 'ultra'));
+  assert.ok(!wantsLossless({ headers: { cookie: 'xau_lossless=1' } }, 'ultra'));
 });
