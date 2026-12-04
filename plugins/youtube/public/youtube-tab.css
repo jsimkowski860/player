@@ -1,0 +1,72 @@
+/* The YouTube tab. Uses the SimkoPlex theme tokens when present, with fallbacks. */
+.yt { --yt-bg: var(--sp-surface, #1f2937); --yt-border: var(--sp-border, #374151); --yt-muted: var(--sp-muted, #9ca3af);
+  --yt-accent: var(--sp-accent, #6366f1); --yt-accent-strong: var(--sp-accent-strong, #4f46e5); --yt-text: var(--sp-text, #e5e7eb);
+  color: var(--yt-text); padding-bottom: 40px; }
+.yt [hidden] { display: none !important; }
+.yt-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 20px; }
+.yt-nav button, .yt-btn {
+  min-height: 40px; padding: 8px 16px; border-radius: 9999px; border: 1px solid var(--yt-border);
+  background: var(--yt-bg); color: var(--yt-text); font: 500 14px var(--sp-font, -apple-system, system-ui, sans-serif); cursor: pointer;
+}
+.yt-nav button[aria-pressed="true"] { background: var(--sp-gradient, var(--yt-accent-strong)); border-color: transparent; color: #fff; font-weight: 600; }
+.yt-btn.primary { background: var(--yt-accent-strong); border-color: var(--yt-accent); color: #fff; font-weight: 600; }
+.yt-btn.primary:hover { background: var(--yt-accent); }
+.yt-btn.subscribed { background: var(--sp-surface-2, #374151); color: #fff; }
+.yt-btn:disabled { opacity: .55; cursor: default; }
+.yt-back { margin-right: 4px; }
+.yt-btn:focus-visible, .yt-nav button:focus-visible, .yt-card:focus-visible, .yt-chan:focus-visible, .yt-author:focus-visible {
+  outline: 2px solid var(--yt-accent); outline-offset: 2px; }
+
+.yt-section { margin: 0 0 28px; }
+.yt-section > h2 { font-size: 18px; font-weight: 700; color: #fff; margin: 0 0 12px; letter-spacing: -.01em; }
+.yt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px 14px; }
+.yt-row { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 4px; }
+.yt-row::-webkit-scrollbar { display: none; }
+.yt-row > * { flex: 0 0 260px; scroll-snap-align: start; }
+@media (max-width: 600px) {
+  .yt-grid { grid-template-columns: 1fr; }
+  .yt-row > * { flex-basis: 78vw; }
+}
+
+.yt-card { cursor: pointer; min-width: 0; border-radius: 12px; }
+.yt-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--yt-bg);
+  box-shadow: 0 0 0 1px var(--yt-border), 0 4px 12px rgba(0, 0, 0, .35); transition: transform .15s ease, box-shadow .15s ease; }
+.yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (hover: hover) { .yt-card:hover .yt-thumb { transform: scale(1.03); box-shadow: 0 0 0 1px var(--sp-border-strong, #4b5563), 0 10px 24px rgba(0, 0, 0, .5); } }
+@media (prefers-reduced-motion: reduce) { .yt-thumb { transition: none; } .yt-card:hover .yt-thumb { transform: none; } }
+.yt-dur { position: absolute; right: 6px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(0, 0, 0, .8); color: #fff;
+  font: 600 12px var(--sp-font, system-ui); font-variant-numeric: tabular-nums; }
+.yt-dur.live { background: #dc2626; }
+.yt-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .25); }
+.yt-prog > i { display: block; height: 100%; background: var(--yt-accent); }
+.yt-watched { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 9999px; background: rgba(17, 24, 39, .85); color: #c7d2fe; font: 600 11px var(--sp-font, system-ui); }
+.yt-title { margin: 8px 2px 2px; font-size: 14px; font-weight: 600; line-height: 1.35; color: #fff;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.yt-meta { margin: 0 2px; font-size: 12px; color: var(--yt-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-author { background: none; border: 0; padding: 4px 0; margin: 0; color: var(--yt-muted); font: inherit; cursor: pointer; min-height: 28px; }
+.yt-author:hover { color: #fff; text-decoration: underline; }
+
+.yt-chans { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 18px; }
+.yt-chan { display: flex; flex-direction: column; align-items: center; gap: 8px; background: none; border: 0; color: var(--yt-text); cursor: pointer; padding: 6px; border-radius: 12px; font: inherit; text-align: center; }
+.yt-chan:hover { background: var(--yt-bg); }
+.yt-avatar { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; background: var(--sp-gradient, #4f46e5); display: flex; align-items: center; justify-content: center;
+  color: #fff; font: 700 30px var(--sp-font, system-ui); box-shadow: 0 0 0 2px var(--yt-border); flex: none; }
+.yt-chan .name { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.yt-row .yt-chan { flex-basis: 130px; }
+
+.yt-head { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 0 0 22px; padding: 18px; border-radius: 16px;
+  background: linear-gradient(135deg, rgba(79, 70, 229, .25), rgba(147, 51, 234, .15)), var(--yt-bg); border: 1px solid var(--yt-border); }
+.yt-head .yt-avatar { width: 96px; height: 96px; }
+.yt-head h1 { margin: 0 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.yt-head p { margin: 0; color: var(--yt-muted); font-size: 13px; }
+.yt-head .grow { flex: 1; min-width: 200px; }
+.yt-head .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.yt-empty { padding: 40px 20px; text-align: center; color: var(--yt-muted); border: 1px dashed var(--yt-border); border-radius: 16px; }
+.yt-empty strong { display: block; color: #fff; font-size: 16px; margin-bottom: 6px; }
+.yt-error { padding: 14px 16px; border-radius: 12px; background: #2a1414; border: 1px solid #7a2e2e; color: #ffb3b3; }
+.yt-loading { display: flex; justify-content: center; padding: 60px 0; }
+.yt-loading::after { content: ''; width: 40px; height: 40px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .15); border-top-color: var(--yt-accent); animation: ytspin .9s linear infinite; }
+@keyframes ytspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .yt-loading::after { animation-duration: 2.4s; } }
+.yt-more { display: flex; justify-content: center; margin-top: 18px; }
