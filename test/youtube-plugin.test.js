@@ -131,3 +131,24 @@ test('upload dates are written in English from the timestamp, never in YouTube\'
   assert.equal(ago(0, 'منذ يومين', now), '');
   assert.equal(ago(0, '5 hours ago', now), '5 hours ago');
 });
+
+test('channel pictures for the subscription list are looked up once, a few at a time, and never hold the list up', async () => {
+  const { createAvatarCache } = await import('../plugins/youtube-plugin.js');
+  let asked = 0, running = 0, most = 0;
+  const cache = createAvatarCache(async id => {
+    asked++; running++; most = Math.max(most, running);
+    await new Promise(r => setTimeout(r, id === 'slow' ? 500 : 5));
+    running--;
+    if (id === 'broken') throw new Error('no');
+    return `/pic/${id}`;
+  }, { parallel: 2, waitMs: 100 });
+  const list = ['a', 'b', 'c', 'broken', 'slow'].map(id => ({ id, title: id }));
+  cache.remember('c', '/pic/c-known');
+  const first = await cache.fill(list);
+  assert.deepEqual(first.map(i => i.thumbnail), ['/pic/a', '/pic/b', '/pic/c-known', null, null], 'the slow one is not waited for; the broken one shows initials');
+  assert.ok(most <= 2);
+  await new Promise(r => setTimeout(r, 600));
+  const second = await cache.fill(list);
+  assert.equal(second.at(-1).thumbnail, '/pic/slow', 'it has its picture next time');
+  assert.equal(asked, 5, 'pictures found are not looked up again; only the broken one is retried');
+});

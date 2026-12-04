@@ -106,6 +106,35 @@ function playlistItem(p) {
 const subscriptionItem = s => (ids.CHANNEL_ID.test(s?.authorId || '') ? { type: 'channel', id: s.authorId, title: String(s.author || '') } : null);
 const compact = list => list.filter(Boolean);
 
+// Invidious's subscription list has each channel's name and ID only, no picture. The picture
+// comes from the channel's own page, looked up a few at a time and kept for a day; a list is
+// never held up more than `waitMs` (channels still being looked up show their initials and
+// have their picture next time).
+export function createAvatarCache(lookup, { ttlMs = 24 * 3600 * 1000, parallel = 6, waitMs = 6000 } = {}) {
+  const known = new Map(); // channel ID → { url, at }
+  const pending = new Map();
+  const fresh = id => { const hit = known.get(id); return hit && Date.now() - hit.at < ttlMs ? hit : null; };
+  function fetchOne(id) {
+    if (!pending.has(id)) {
+      pending.set(id, lookup(id).then(url => { known.set(id, { url: url || null, at: Date.now() }); })
+        .catch(() => { /* tried again next time */ }).finally(() => pending.delete(id)));
+    }
+    return pending.get(id);
+  }
+  return {
+    remember(id, url) { if (url) known.set(id, { url, at: Date.now() }); },
+    async fill(items) {
+      const missing = items.filter(item => !item.thumbnail && !fresh(item.id)).map(item => item.id);
+      const queue = [...missing];
+      const workers = Array.from({ length: Math.min(parallel, queue.length) }, async () => {
+        while (queue.length) await fetchOne(queue.shift());
+      });
+      await Promise.race([Promise.all(workers), new Promise(resolve => { setTimeout(resolve, waitMs).unref?.(); })]);
+      return items.map(item => (item.thumbnail ? item : { ...item, thumbnail: fresh(item.id)?.url || null }));
+    },
+  };
+}
+
 export default {
   async registerRoutes(app, context) {
     if (!enabled()) { console.log('YouTube: INVIDIOUS_URL is not set, so the YouTube tab is off.'); return; }
@@ -297,7 +326,14 @@ export default {
       const [list, progress] = await Promise.all([client.popular(), progressFor(req)]);
       return { items: videos(list, progress) };
     }));
-    app.get('/api/youtube/subscriptions', route(async () => ({ items: compact((await client.subscriptions() || []).map(subscriptionItem)).sort((a, b) => a.title.localeCompare(b.title)) })));
+    const avatars = createAvatarCache(async id => avatar((await client.channel(id))?.authorThumbnails));
+    // Fetched once at start, so the Channels list never waits for its pictures.
+    if (process.env.INVIDIOUS_SID) {
+      settle(client.subscriptions()).then(list => avatars.fill(compact((list || []).map(subscriptionItem)))).catch(() => {});
+    }
+    app.get('/api/youtube/subscriptions', route(async () => ({
+      items: await avatars.fill(compact((await client.subscriptions() || []).map(subscriptionItem)).sort((a, b) => a.title.localeCompare(b.title))),
+    })));
     app.get('/api/youtube/playlists', route(async () => ({ items: compact((await client.myPlaylists() || []).map(playlistItem)) })));
     app.get('/api/youtube/playlist/:id', route(async req => {
       if (!ids.PLAYLIST_ID.test(req.params.id)) throw Object.assign(new Error('bad id'), { status: 400 });
@@ -310,8 +346,10 @@ export default {
       const [info, list, subs, progress] = await Promise.all([
         client.channel(id), client.channelVideos(id), process.env.INVIDIOUS_SID ? settle(client.subscriptions()) : null, progressFor(req),
       ]);
+      const channel = channelItem(info);
+      avatars.remember(id, channel?.thumbnail); // a channel opened has its picture in the list straight away
       return {
-        channel: { ...channelItem(info), banner: null, subscribed: !!subs?.some?.(s => s.authorId === id) },
+        channel: { ...channel, banner: null, subscribed: !!subs?.some?.(s => s.authorId === id) },
         items: videos(list?.videos, progress),
         continuation: list?.continuation || null,
       };
