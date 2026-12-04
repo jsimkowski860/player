@@ -312,6 +312,8 @@ export default {
         videos: videos(list.filter(r => r.type === 'video'), progress),
         channels: compact(list.filter(r => r.type === 'channel').map(channelItem)),
         playlists: compact(list.filter(r => r.type === 'playlist').map(playlistItem)),
+        // YouTube sends about 20 per page; an empty page means the end.
+        more: list.length > 0 && page(req) < 50,
       };
     }));
     for (const method of ['post', 'delete']) {

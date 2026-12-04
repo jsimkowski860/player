@@ -211,9 +211,28 @@ const screens = {
     const data = await api(`/api/youtube/search?q=${encodeURIComponent(q)}`);
     const parts = [];
     if (data.channels.length) parts.push(section('Channels', el('div', { class: 'yt-row' }, data.channels.map(channelTile))));
-    if (data.videos.length) parts.push(section(`Videos for “${q}”`, videoGrid(data.videos)));
     if (data.playlists.length) parts.push(section('Playlists', el('div', { class: 'yt-row' }, data.playlists.map(playlistCard))));
-    return parts.length ? parts : [empty(`No results for “${q}”`, 'Try other words.')];
+    if (!data.videos.length) return parts.length ? parts : [empty(`No results for “${q}”`, 'Try other words.')];
+    const seen = new Set(data.videos.map(v => v.videoId));
+    const grid = videoGrid(data.videos);
+    parts.push(section(`Videos for “${q}”`, grid));
+    let next = 2;
+    if (data.more) {
+      const more = el('button', { type: 'button', class: 'yt-btn', text: 'Load more' });
+      more.addEventListener('click', async () => {
+        more.disabled = true;
+        more.textContent = 'Loading…';
+        try {
+          const page = await api(`/api/youtube/search?q=${encodeURIComponent(q)}&page=${next++}`);
+          const fresh = page.videos.filter(v => !seen.has(v.videoId));
+          fresh.forEach(v => seen.add(v.videoId));
+          grid.append(...fresh.map(item => videoCard(item)));
+          if (!page.more) more.remove();
+        } catch (err) { alert(err.message); } finally { more.disabled = false; more.textContent = 'Load more'; }
+      });
+      parts.push(el('div', { class: 'yt-more' }, more));
+    }
+    return parts;
   },
 };
 
